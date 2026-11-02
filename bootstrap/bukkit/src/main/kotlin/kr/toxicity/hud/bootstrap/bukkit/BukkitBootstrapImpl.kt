@@ -202,6 +202,7 @@ class BukkitBootstrapImpl : BukkitBootstrap, JavaPlugin() {
         nms.registerCommand(CommandManager.module)
     }
 
+    @Volatile
     private var latest = emptyList<Component>()
 
     override fun onEnable() {
@@ -251,7 +252,9 @@ class BukkitBootstrapImpl : BukkitBootstrap, JavaPlugin() {
         Bukkit.getOnlinePlayers().forEach {
             register(it)
         }
-        latest = handleLatestVersion()
+        asyncTask {
+            latest = handleLatestVersion()
+        }
         core.start()
         registerListener(object : Listener {
             @EventHandler

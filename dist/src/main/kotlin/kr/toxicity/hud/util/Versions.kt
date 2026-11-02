@@ -16,6 +16,7 @@ import java.lang.reflect.Type
 import java.net.URI
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 
 private val VERSION_GSON = GsonBuilder()
     .registerTypeAdapter(MinecraftVersion::class.java, object : JsonDeserializer<MinecraftVersion> {
@@ -58,6 +59,7 @@ fun artifactVersions(minecraftVersion: MinecraftVersion, loader: String) = httpC
         HttpRequest.newBuilder()
             .GET()
             .uri(URI.create("https://api.modrinth.com/v2/project/betterhud2/version"))
+            .timeout(Duration.ofSeconds(5))
             .build(),
         HttpResponse.BodyHandlers.ofInputStream()
     ).body().use {
