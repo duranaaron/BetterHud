@@ -17,16 +17,22 @@ fun <S> runByTick(tick: Long, frameSupplier: () -> Long, supplier: Runner<S>): R
     }
 }
 
-fun <S, T> tickProvide(source: T) = TickProvider(1) { _: S, _: Long ->
+fun <S, T> tickProvide(source: T) = tickProvide(1) { _: S, _: Long ->
     source
 }
-fun <S, T> tickProvide(tick: Long, source: (S, Long) -> T) = TickProvider(tick, source)
+fun <S, T> tickProvide(tick: Long, source: (S, Long) -> T) = TickProvider(tick) { source }
+
+/**
+ * Like [tickProvide], but [source] is created again for every subject, so it can keep state per player.
+ */
+fun <S, T> tickProvideEach(tick: Long, source: () -> (S, Long) -> T) = TickProvider(tick, source)
 
 class TickProvider<S, T>(
     private val tick: Long,
-    private val source: (S, Long) -> T
+    private val newSource: () -> (S, Long) -> T
 ) : (S) -> (Long) -> T {
     override fun invoke(s: S): (Long) -> T {
+        val source = newSource()
         return if (tick == 1L) { l: Long ->
             source(s, l)
         } else {

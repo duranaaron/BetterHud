@@ -16,6 +16,7 @@ import net.kyori.adventure.text.TextReplacementConfig
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.Style
+import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.minimessage.Context
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.Tag
@@ -72,55 +73,75 @@ class TextRenderer(
         val followTarget = followHudPlayer?.build(event)
         val colorApply = colorOverrides(event)
 
-        return tickProvide(tick) build@ { player, _ ->
-            var targetHudPlayer = player
-            followTarget?.let {
-                PlayerManagerImpl.getHudPlayer(it.value(player).toString())?.let { p ->
-                    targetHudPlayer = p
-                } ?: run {
-                    if (cancelIfFollowerNotExists) return@build EMPTY_PIXEL_COMPONENT
-                }
-            }
-            if (!cond(targetHudPlayer)) return@build EMPTY_PIXEL_COMPONENT
+        val empty = EMPTY_PIXEL_COMPONENT
 
-            var widthComp = EMPTY_WIDTH_COMPONENT
-
-            val compList = buildPattern(targetHudPlayer)
-                .parseToComponent()
-                .split(splitOption, widthViewer)
-            var max = 0
-            compList.forEachIndexed { index, comp ->
-                if (data.font.lastIndex < index) return@forEachIndexed
-                val backgroundKey = data.font[index]
-                var finalComp = comp
-                finalComp.component.font(backgroundKey.key)
-                //TODO replace it to proper background in the future.
-                backgroundKey.background?.let {
-                    val builder = Component.text().append(it.left.component)
-                    var length = 0
-                    while (length < comp.width) {
-                        builder.append(it.body.component)
-                        length += it.body.width
+        return tickProvideEach(tick) {
+            // a player's text mostly stays the same between updates, and the same text in the same colour
+            // renders the same component, so keep the last one instead of parsing and splitting it again
+            var lastText: String? = null
+            var lastColor: TextColor? = null
+            var last = empty
+            build@ { player, _ ->
+                var targetHudPlayer = player
+                followTarget?.let {
+                    PlayerManagerImpl.getHudPlayer(it.value(player).toString())?.let { p ->
+                        targetHudPlayer = p
+                    } ?: run {
+                        if (cancelIfFollowerNotExists) return@build empty
                     }
-                    val total = it.left.width + length + it.right.width
-                    val minus = -total + (length - comp.width) / 2 + it.left.width - it.x
-
-                    var build = EMPTY_WIDTH_COMPONENT.finalizeFont()
-                    if (it.x != 0) build += it.x.toSpaceComponent()
-                    build += WidthComponent(builder.append(it.right.component).font(backgroundKey.key), total).shadow(0)
-                    if (max < build.width) max = build.width
-                    finalComp = build + minus.toSpaceComponent() + finalComp + (-minus - finalComp.width).toSpaceComponent()
-                } ?: run {
-                    if (max < finalComp.width) max = finalComp.width
                 }
-                widthComp = widthComp plusWithAlign finalComp
+                if (!cond(targetHudPlayer)) return@build empty
+
+                val text = buildPattern(targetHudPlayer)
+                val color = colorApply(targetHudPlayer)
+                if (text != lastText || color != lastColor) {
+                    last = renderText(text, color)
+                    lastText = text
+                    lastColor = color
+                }
+                last
             }
-            widthComp.shadow(outline).applyColor(colorApply(targetHudPlayer)).toPixelComponent(when (align) {
-                LayoutAlign.LEFT -> x
-                LayoutAlign.CENTER -> x - max / 2
-                LayoutAlign.RIGHT -> x - max
-            })
         }
+    }
+
+    private fun renderText(text: String, color: TextColor?): PixelComponent {
+        var widthComp = EMPTY_WIDTH_COMPONENT
+
+        val compList = text
+            .parseToComponent()
+            .split(splitOption, widthViewer)
+        var max = 0
+        compList.forEachIndexed { index, comp ->
+            if (data.font.lastIndex < index) return@forEachIndexed
+            val backgroundKey = data.font[index]
+            var finalComp = comp
+            finalComp.component.font(backgroundKey.key)
+            //TODO replace it to proper background in the future.
+            backgroundKey.background?.let {
+                val builder = Component.text().append(it.left.component)
+                var length = 0
+                while (length < comp.width) {
+                    builder.append(it.body.component)
+                    length += it.body.width
+                }
+                val total = it.left.width + length + it.right.width
+                val minus = -total + (length - comp.width) / 2 + it.left.width - it.x
+
+                var build = EMPTY_WIDTH_COMPONENT.finalizeFont()
+                if (it.x != 0) build += it.x.toSpaceComponent()
+                build += WidthComponent(builder.append(it.right.component).font(backgroundKey.key), total).shadow(0)
+                if (max < build.width) max = build.width
+                finalComp = build + minus.toSpaceComponent() + finalComp + (-minus - finalComp.width).toSpaceComponent()
+            } ?: run {
+                if (max < finalComp.width) max = finalComp.width
+            }
+            widthComp = widthComp plusWithAlign finalComp
+        }
+        return widthComp.shadow(outline).applyColor(color).toPixelComponent(when (align) {
+            LayoutAlign.LEFT -> x
+            LayoutAlign.CENTER -> x - max / 2
+            LayoutAlign.RIGHT -> x - max
+        })
     }
 
     private infix fun WidthComponent.plusWithAlign(other: WidthComponent) = plusWithAlign(lineAlign, other)
