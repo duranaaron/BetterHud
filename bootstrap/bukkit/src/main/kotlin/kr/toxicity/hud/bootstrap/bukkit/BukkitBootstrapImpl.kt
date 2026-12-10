@@ -30,6 +30,7 @@ import kr.toxicity.hud.bootstrap.bukkit.util.registerListener
 import kr.toxicity.hud.manager.*
 import kr.toxicity.hud.pack.PackUploader
 import kr.toxicity.hud.placeholder.PlaceholderTask
+import kr.toxicity.hud.player.HudPlayerImpl
 import kr.toxicity.hud.player.head.HttpSkinProvider
 import kr.toxicity.hud.player.head.MineToolsProvider
 import kr.toxicity.hud.scheduler.BukkitScheduler
@@ -239,10 +240,13 @@ class BukkitBootstrapImpl : BukkitBootstrap, JavaPlugin() {
                 .requiredArgsLength(1)
                 .function { args, _ ->
                     val format = "%${args.joinToString(",")}%"
-                    Function { player ->
+                    val resolve = { player: HudPlayer ->
                         runCatching {
                             PlaceholderAPI.setPlaceholders(player.bukkitPlayer, format)
                         }.getOrDefault("<error>")
+                    }
+                    Function { player ->
+                        (player as? HudPlayerImpl)?.cachedPlaceholder(format, resolve) ?: resolve(player)
                     }
                 }
                 .build())

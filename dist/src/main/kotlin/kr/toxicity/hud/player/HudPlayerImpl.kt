@@ -28,6 +28,8 @@ abstract class HudPlayerImpl : HudPlayer {
     private var lastBuilt: Component? = null
     private var lastCompacted: Component? = null
     private val variable = ConcurrentHashMap<String, String>()
+    private val placeholderCache = HashMap<String, String>()
+    private var updateThread: Thread? = null
     private val popupGroup = ConcurrentHashMap<String, PopupIteratorGroup>()
     private val popupKey = ConcurrentHashMap<Any, PopupUpdater>()
     private var color: BossBar.Color? = null
@@ -101,11 +103,28 @@ abstract class HudPlayerImpl : HudPlayer {
 
     protected abstract fun updatePlaceholder()
 
+    /**
+     * Resolves [key] once per update of this player: the elements and conditions of a hud ask for
+     * the same placeholders many times in one update. Outside of that update it always resolves anew.
+     */
+    fun cachedPlaceholder(key: String, resolver: (HudPlayer) -> String): String =
+        if (updateThread === Thread.currentThread()) placeholderCache.getOrPut(key) { resolver(this) } else resolver(this)
+
     @Synchronized
     final override fun update() {
         // popups count their frames and duration in updates and need every one; without a popup
         // the hud only changes when its placeholders do, so it may rebuild less often
         if (popupGroup.isEmpty() && ++idleUpdates % ConfigManagerImpl.idleTickSpeed != 0L) return
+        updateThread = Thread.currentThread()
+        try {
+            update0()
+        } finally {
+            updateThread = null
+            placeholderCache.clear()
+        }
+    }
+
+    private fun update0() {
         updatePlaceholder()
         tick++
         val compList = ArrayList<WidthComponent>()
