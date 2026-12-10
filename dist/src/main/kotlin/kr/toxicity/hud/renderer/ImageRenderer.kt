@@ -8,6 +8,7 @@ import kr.toxicity.hud.layout.ImageLayout
 import kr.toxicity.hud.manager.PlaceholderManagerImpl
 import kr.toxicity.hud.manager.PlayerManagerImpl
 import kr.toxicity.hud.util.*
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -15,6 +16,14 @@ class ImageRenderer(
     layout: ImageLayout,
     component: ImageComponent
 ) : ImageLayout by layout, HudRenderer {
+    companion object {
+        /**
+         * Counts the recoloured images. Recolouring changes the shared image component in place,
+         * so a layout may only reuse its last output while this count stays the same.
+         */
+        val recolors = AtomicLong()
+    }
+
     private val followHudPlayer = follow?.let {
         PlaceholderManagerImpl.find(it, this).assertString("This placeholder is not a string: $it")
     }
@@ -30,6 +39,7 @@ class ImageRenderer(
 
         val mapper = component mapper event
         val colorApply = colorOverrides(event)
+        val hidden = EMPTY_PIXEL_COMPONENT
 
         return tickProvide(tick) build@ { player, frame ->
             val selected = mapper(player)
@@ -42,12 +52,12 @@ class ImageRenderer(
                 PlayerManagerImpl.getHudPlayer(it.value(player).toString())?.let { p ->
                     target = p
                 } ?: run {
-                    if (cancelIfFollowerNotExists) return@build EMPTY_PIXEL_COMPONENT
+                    if (cancelIfFollowerNotExists) return@build hidden
                 }
             }
             if (cond(target)) {
                 if (maxStackFrame > 1) {
-                    if (stackFrame <= 0.0) return@build EMPTY_PIXEL_COMPONENT
+                    if (stackFrame <= 0.0) return@build hidden
                     var empty = EMPTY_PIXEL_COMPONENT
                     val range = 0..<maxStackFrame
                     for (i in if (reversed) range.reversed() else range) {
@@ -58,10 +68,16 @@ class ImageRenderer(
                         empty = empty.append(space, selected.images[frame])
                     }
                     empty.applyColor(colorApply(target))
-                } else component.type.getComponent(listen, frame, selected, target).applyColor(colorApply(target))
+                } else component.type.getComponent(listen, frame, selected, target).let { image ->
+                    colorApply(target)?.let { color ->
+                        image.applyColor(color).also {
+                            recolors.incrementAndGet()
+                        }
+                    } ?: image
+                }
             } else {
                 if (clearListener) listen.clear(player)
-                EMPTY_PIXEL_COMPONENT
+                hidden
             }
         }
     }

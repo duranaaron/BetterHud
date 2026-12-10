@@ -15,6 +15,15 @@ fun <T> List<T>.split(splitSize: Int): List<List<T>> {
     return result
 }
 
+/**
+ * True when both lists hold the very same objects in the same order.
+ */
+fun <T> List<T>.sameElementsAs(other: List<T>): Boolean {
+    if (size != other.size) return false
+    for (i in indices) if (this[i] !== other[i]) return false
+    return true
+}
+
 fun <T> Collection<T>.forEachAsync(block: (T) -> Unit) {
     toList().forEachAsync(block)
 }

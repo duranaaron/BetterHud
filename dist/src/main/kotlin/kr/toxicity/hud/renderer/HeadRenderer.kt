@@ -104,6 +104,7 @@ class HeadRenderer(
         val cond = conditions build event
         val playerPlaceholder = followPlayer?.build(event)
         val colorApply = colorOverrides(event)
+        val hidden = EMPTY_PIXEL_COMPONENT
         return tickProvide(tick) build@ { player, _ ->
             var targetPlayer = player
             var targetPlayerHead: HudPlayerHead = player.head
@@ -113,7 +114,7 @@ class HeadRenderer(
                 follow?.let { player ->
                     targetPlayer = player
                 } ?: run {
-                    if (cancelIfFollowerNotExists) return@build EMPTY_PIXEL_COMPONENT
+                    if (cancelIfFollowerNotExists) return@build hidden
                 }
                 targetPlayerHead = head
             }
@@ -127,7 +128,7 @@ class HeadRenderer(
                             LayoutAlign.RIGHT -> x - pixel
                         }
                     )
-            } else EMPTY_PIXEL_COMPONENT
+            } else hidden
         }
     }
 
