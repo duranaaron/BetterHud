@@ -27,6 +27,7 @@ abstract class HudPlayerImpl : HudPlayer {
     private var additionalComp: WidthComponent? = null
     private var lastBuilt: Component? = null
     private var lastCompacted: Component? = null
+    private var lastComps = emptyList<WidthComponent>()
     private val variable = ConcurrentHashMap<String, String>()
     private val placeholderCache = HashMap<String, String>()
     private var updateThread: Thread? = null
@@ -152,21 +153,26 @@ abstract class HudPlayerImpl : HudPlayer {
             }
         }
         if (compList.isNotEmpty() || additionalComp != null) {
-            additionalComp?.let {
-                compList += (-it.width / 2).toSpaceComponent() + it
-            }
-            var comp = NEGATIVE_ONE_SPACE_COMPONENT
-            compList.forEach {
-                comp += it
-                comp += (-it.width).toSpaceComponent()
-            }
-            last = comp.finalizeFont()
+            // the huds hand back the same components while nothing in them changed, so the last bossbar still holds
+            val compacted = if (additionalComp == null && compList.sameElementsAs(lastComps)) lastCompacted!! else {
+                additionalComp?.let {
+                    compList += (-it.width / 2).toSpaceComponent() + it
+                }
+                var comp = NEGATIVE_ONE_SPACE_COMPONENT
+                compList.forEach {
+                    comp += it
+                    comp += (-it.width).toSpaceComponent()
+                }
+                last = comp.finalizeFont()
 
-            // compact() is costly and the hud is usually the same as last tick, so reuse that result
-            val built = comp.component.build()
-            val compacted = if (built == lastBuilt) lastCompacted!! else built.compact().also {
-                lastBuilt = built
-                lastCompacted = it
+                // compact() is costly and the hud is usually the same as last tick, so reuse that result
+                val built = comp.component.build()
+                if (built != lastBuilt) {
+                    lastCompacted = built.compact()
+                    lastBuilt = built
+                }
+                lastComps = compList
+                lastCompacted!!
             }
             VOLATILE_CODE.showBossBar(this, color ?: ShaderManagerImpl.barColor, compacted)
         } else VOLATILE_CODE.showBossBar(this, color ?: ShaderManagerImpl.barColor, EMPTY_COMPONENT)
