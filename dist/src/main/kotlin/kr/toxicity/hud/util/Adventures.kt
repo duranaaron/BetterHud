@@ -77,10 +77,15 @@ fun Int.parseChar(): String {
     }
 }
 
+// the hud asks for the same space widths over and over, so keep their characters instead of building them every time
+private val SPACE_CHARS = Array(4096) {
+    (it - 2048 + CENTER_SPACE_CODEPOINT).parseChar()
+}
+
 fun Int.toSpaceComponent() = toSpaceComponent(this)
 fun Int.toSpaceComponent(width: Int) = WidthComponent(
     Component.text()
-        .content((this + 0xD0000).parseChar()),
+        .content(if (this in -2048..2047) SPACE_CHARS[this + 2048] else (this + CENTER_SPACE_CODEPOINT).parseChar()),
     width
 )
 
