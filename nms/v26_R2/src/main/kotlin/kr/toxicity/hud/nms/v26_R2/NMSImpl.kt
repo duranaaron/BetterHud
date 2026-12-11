@@ -78,6 +78,13 @@ class NMSImpl : NMS {
 
         private val operationEnum = operation.enumConstants
 
+        private val nameHandler by lazy {
+            PreEncodedBossBarHandler(
+                ClientboundBossEventPacket.createUpdateProgressPacket(HudBossBar(UUID(0, 0), net.minecraft.network.chat.Component.empty(), BossEvent.BossBarColor.WHITE)),
+                operationEnum.first { it.name == "UPDATE_NAME" }.ordinal
+            )
+        }
+
         private val getGameProfile: (net.minecraft.world.entity.player.Player) -> GameProfile = createAdaptedFieldGetter { it.gameProfile }
         private val getConnection: (ServerCommonPacketListenerImpl) -> Connection = createAdaptedFieldGetter { it.connection }
 
@@ -274,11 +281,20 @@ class NMSImpl : NMS {
         private var last: HudBossBar = HudBossBar(uuid, Component.empty(), color)
         private var onUse = uuid to HudByteBuf(Unpooled.buffer())
 
+        // name updates are encoded ahead and written as bytes just before the vanilla encoder, see BossBarNameEncoder
+        private val preEncode: Boolean
+
         init {
             val pipeLine = getConnection(listener).channel.pipeline()
             pipeLine.toMap().forEach {
                 if (it.value is Connection) pipeLine.addBefore(it.key, INJECT_NAME, this)
             }
+            preEncode = isPaper && runCatching {
+                if (pipeLine.get(PreEncodedBossBarHandler.NAME) == null) {
+                    pipeLine.addBefore(PreEncodedBossBarHandler.ANCHOR, PreEncodedBossBarHandler.NAME, nameHandler)
+                }
+                true
+            }.getOrDefault(false)
         }
 
         @Volatile
@@ -297,9 +313,14 @@ class NMSImpl : NMS {
             if (!channel.isWritable) return
             lastColor = color
             lastComponent = component
-            val bossBar = HudBossBar(uuid, component, color)
+            val name = if (preEncode && !BetterHudAPI.inst().isMergeBossBar) BossBarNameEncoder.encode(component) else null
+            // with the name encoded the packet only needs the cheap paper wrapper: it is converted only if vanilla
+            // ends up encoding the packet after all, or something along the pipeline reads it
+            val bossBar = if (name != null) HudBossBar(uuid, PaperAdventure.asVanilla(component), getColor(color)) else HudBossBar(uuid, component, color)
             last = bossBar
-            listener.send(ClientboundBossEventPacket.createUpdateNamePacket(bossBar))
+            val packet = ClientboundBossEventPacket.createUpdateNamePacket(bossBar)
+            if (name != null) nameHandler.attach(packet, PreEncodedName(uuid, name))
+            listener.send(packet)
         }
 
         private fun writeBossBar(buf: HudByteBuf, ctx: ChannelHandlerContext?, msg: Any?, promise: ChannelPromise?) {
