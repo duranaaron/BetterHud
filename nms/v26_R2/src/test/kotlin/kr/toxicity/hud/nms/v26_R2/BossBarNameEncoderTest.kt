@@ -88,6 +88,10 @@ class BossBarNameEncoderTest {
         repeat(2000) {
             val component = Component.text("").children(List(random.nextInt(1, 12)) { hudLike(random) })
             assertEquals(vanillaTag(component), BossBarNameEncoder.encode(component), "for $component")
+            // the next frame keeps most of the same subtrees, which come from the cache, and the first must not have changed
+            val next = Component.text("").children(component.children().mapIndexed { i, child -> if (i == 0) hudLike(random) else child })
+            assertEquals(vanillaTag(next), BossBarNameEncoder.encode(next), "for $next")
+            assertEquals(vanillaTag(component), BossBarNameEncoder.encode(component), "again for $component")
         }
         // a few edge shapes: a bare leaf, a plain root with children, a styled empty root
         for (component in listOf(

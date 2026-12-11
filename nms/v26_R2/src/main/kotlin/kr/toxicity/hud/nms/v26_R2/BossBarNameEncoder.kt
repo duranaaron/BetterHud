@@ -42,6 +42,8 @@ internal object BossBarNameEncoder {
     private const val MAX_CACHED_NODES = 1 shl 15
 
     private val nodes = ConcurrentHashMap<Component, Tag>()
+    // the hud keeps handing back the same compacted subtrees while they do not change; weak keys compare by identity
+    private val trees = MapMaker().weakKeys().makeMap<Component, Tag>()
     private val serverOps by lazy {
         runCatching { MinecraftServer.getServer().registryAccess().createSerializationContext(NbtOps.INSTANCE) }.getOrNull()
     }
@@ -51,6 +53,7 @@ internal object BossBarNameEncoder {
         if (component !is TextComponent) return null
         val children = component.children()
         if (children.isEmpty()) return node(component)
+        trees[component]?.let { return it }
         val own = node(component.children(emptyList())) ?: return null
         val extra = ArrayList<Tag>(children.size)
         for (child in children) extra += encode(child) ?: return null
@@ -60,6 +63,8 @@ internal object BossBarNameEncoder {
             else -> return null
         }
         result.put("extra", NbtOps.INSTANCE.createList(extra.stream()))
+        // a tag handed out here is only ever read: parents and the packet hold it as it is
+        trees[component] = result
         return result
     }
 

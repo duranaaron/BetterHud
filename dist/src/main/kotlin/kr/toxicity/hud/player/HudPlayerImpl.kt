@@ -28,6 +28,7 @@ abstract class HudPlayerImpl : HudPlayer {
     private var lastBuilt: Component? = null
     private var lastCompacted: Component? = null
     private var lastComps = emptyList<WidthComponent>()
+    private val compactor = HudCompactor()
     private val variable = ConcurrentHashMap<String, String>()
     private val placeholderCache = HashMap<String, String>()
     private var updateThread: Thread? = null
@@ -159,16 +160,20 @@ abstract class HudPlayerImpl : HudPlayer {
                     compList += (-it.width / 2).toSpaceComponent() + it
                 }
                 var comp = NEGATIVE_ONE_SPACE_COMPONENT
+                // which hud each child of the bossbar component comes from, so its compaction can be kept
+                val sources = ArrayList<WidthComponent?>(compList.size * 2)
                 compList.forEach {
+                    if (it.component.content().isNotEmpty() || it.component.children().isNotEmpty()) sources += it
                     comp += it
                     comp += (-it.width).toSpaceComponent()
+                    sources += null
                 }
                 last = comp.finalizeFont()
 
                 // compact() is costly and the hud is usually the same as last tick, so reuse that result
                 val built = comp.component.build()
                 if (built != lastBuilt) {
-                    lastCompacted = built.compact()
+                    lastCompacted = compactor.compact(built, sources)
                     lastBuilt = built
                 }
                 lastComps = compList
