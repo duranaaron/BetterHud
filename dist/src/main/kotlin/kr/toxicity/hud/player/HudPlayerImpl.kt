@@ -10,6 +10,7 @@ import kr.toxicity.hud.api.player.HudPlayerHead
 import kr.toxicity.hud.api.player.PointedLocation
 import kr.toxicity.hud.api.popup.PopupIteratorGroup
 import kr.toxicity.hud.api.popup.PopupUpdater
+import kr.toxicity.hud.hud.HudImpl
 import kr.toxicity.hud.manager.*
 import kr.toxicity.hud.util.*
 import net.kyori.adventure.bossbar.BossBar
@@ -23,6 +24,8 @@ abstract class HudPlayerImpl : HudPlayer {
 
     private var tick = 0L
     private var idleUpdates = 0L
+    @Volatile
+    private var fastShowing = false
     private var last: WidthComponent = EMPTY_WIDTH_COMPONENT
     private var additionalComp: WidthComponent? = null
     private var lastBuilt: Component? = null
@@ -116,7 +119,7 @@ abstract class HudPlayerImpl : HudPlayer {
     final override fun update() {
         // popups count their frames and duration in updates and need every one; without a popup
         // the hud only changes when its placeholders do, so it may rebuild less often
-        if (popupGroup.isEmpty() && ++idleUpdates % ConfigManagerImpl.idleTickSpeed != 0L) return
+        if (popupGroup.isEmpty() && !fastShowing && ++idleUpdates % ConfigManagerImpl.idleTickSpeed != 0L) return
         updateThread = Thread.currentThread()
         try {
             update0()
@@ -130,11 +133,16 @@ abstract class HudPlayerImpl : HudPlayer {
         updatePlaceholder()
         tick++
         val compList = ArrayList<WidthComponent>()
+        var fast = false
 
         if (enabled && !PLUGIN.isOnReload) {
             componentMap.entries.removeIf { (k, v) ->
                 runCatching {
-                    compList.addAll(v.get())
+                    val comps = v.get()
+                    if (!fast && (v.parent() as? HudImpl)?.fast == true && comps.any {
+                            it.component.content().isNotEmpty() || it.component.children().isNotEmpty()
+                        }) fast = true
+                    compList.addAll(comps)
                     false
                 }.handleFailure {
                     "Unable to update ${k}."
@@ -153,6 +161,7 @@ abstract class HudPlayerImpl : HudPlayer {
                 } else compList += comp
             }
         }
+        fastShowing = fast
         if (compList.isNotEmpty() || additionalComp != null) {
             // the huds hand back the same components while nothing in them changed, so the last bossbar still holds
             val compacted = if (additionalComp == null && compList.sameElementsAs(lastComps)) lastCompacted!! else {

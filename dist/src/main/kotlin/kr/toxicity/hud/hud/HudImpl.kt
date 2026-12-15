@@ -37,6 +37,7 @@ class HudImpl(
     private val default = ConfigManagerImpl.defaultHud.contains(id) || section.getAsBoolean("default", false)
     var textIndex = 0
     private val tick = section.getAsLong("tick", 1)
+    val fast = section.getAsBoolean("fast", false)
 
     fun getOrCreateSpace(int: Int): String = spaces.computeIfAbsent(int) {
         newChar

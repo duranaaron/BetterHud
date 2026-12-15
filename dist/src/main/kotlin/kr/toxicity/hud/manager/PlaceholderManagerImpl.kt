@@ -18,6 +18,7 @@ import kr.toxicity.hud.util.ifNull
 import java.io.File
 import java.text.DecimalFormat
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Function
 import java.util.regex.Pattern
 
@@ -270,18 +271,29 @@ object PlaceholderManagerImpl : PlaceholderManager, BetterHudManager {
 
         return PlaceholderBuilder.Delegate(type?.clazz ?: get.first.clazz) { reason ->
             val second = get.second(args, reason)
+            val converted = if (type != null) ConcurrentHashMap<String, Any>() else null
             object : Placeholder<Any> {
                 override val clazz: Class<out Any>
                     get() = type?.clazz ?: get.first.clazz
 
-                override fun invoke(p1: HudPlayer): Any {
-                    var value: Any = second.apply(p1)
+                private fun convert(raw: Any): Any {
+                    var value: Any = raw
                     type?.let {
                         value = it.parser(value.toString()) ?: it.defaultValue
                     }
                     (value as? Number)?.let {
                         value = numberMapper(it.toDouble())
                     }
+                    return value
+                }
+
+                override fun invoke(p1: HudPlayer): Any {
+                    val raw: Any = second.apply(p1)
+                    if (converted == null || raw !is String) return convert(raw)
+                    converted[raw]?.let { return it }
+                    val value = convert(raw)
+                    if (converted.size >= 256) converted.clear()
+                    converted[raw] = value
                     return value
                 }
 
