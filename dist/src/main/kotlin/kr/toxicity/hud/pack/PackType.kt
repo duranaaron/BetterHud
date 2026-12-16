@@ -25,37 +25,8 @@ enum class PackType {
         override fun generate(byteMap: Map<String, ByteArray>): File {
             if (PackUploader.stop()) info("Resource pack host is stopped.")
             val file = DATA_FOLDER.parentFile.subFolder(ConfigManagerImpl.buildFolderLocation)
-            if (byteMap.isSameHash(file)) return file
-            val pathMap = run {
-                val after = ConfigManagerImpl.buildFolderLocation + File.separatorChar
-                Files.walk(file.apply {
-                    mkdirs()
-                }.toPath()).use { stream ->
-                    stream.collect(Collectors.toMap(
-                        Function { it.pathString.substringAfter(after) },
-                        Function { it.toFile() },
-                        { _, b -> b },
-                        { TreeMap(Comparator.reverseOrder()) }
-                    ))
-                }
-            }
-            fun String.toFile(): File {
-                val replace = replace('/', File.separatorChar)
-                return synchronized(pathMap) {
-                    pathMap.remove(replace)
-                } ?: File(file, replace).apply {
-                    parentFile.mkdirs()
-                }
-            }
-            byteMap.entries.forEachAsync { (path, bytes) ->
-                path.toFile().outputStream().buffered().use {
-                    it.write(bytes)
-                }
-            }
-            if (ConfigManagerImpl.clearBuildFolder) pathMap.entries
-                .asSequence()
-                .filter { (key, _) ->  !key.startsWith("assets/${ConfigManagerImpl.namespace}") }
-                .forEach { (_, value) -> value.delete() }
+            if (byteMap.isSameHash { file.containsAll(byteMap.keys) }) return file
+            file.writeBuildFolder(byteMap, ConfigManagerImpl.clearBuildFolder)
             info("File packed: ${byteMap.values.sumOf { it.size.toLong() }.mbFormat()}")
             return file
         }
@@ -63,7 +34,7 @@ enum class PackType {
     ZIP {
         override fun generate(byteMap: Map<String, ByteArray>): File {
             val file = File(DATA_FOLDER.parentFile, "${ConfigManagerImpl.buildFolderLocation}.zip")
-            if (!byteMap.isSameHash(file)) {
+            if (!byteMap.isSameHash { file.isFile }) {
                 val digest = MessageDigest.getInstance("SHA-1")
                 file.outputStream()
                     .buffered()
@@ -113,7 +84,7 @@ enum class PackType {
             return "${decimal.format(BigDecimal("$this.000") / BigDecimal("1048576.000"))}MB"
         }
 
-        private fun Map<String, ByteArray>.isSameHash(target: File): Boolean {
+        private fun Map<String, ByteArray>.isSameHash(isBuilt: () -> Boolean): Boolean {
             return File(DATA_FOLDER.subFolder(".cache"), "zip-hash.txt").run {
                 runCatching {
                     MessageDigest.getInstance("SHA-256")
@@ -123,7 +94,7 @@ enum class PackType {
                     }
                     UUID.nameUUIDFromBytes(digest.digest()).toString()
                 }.getOrNull()?.let {
-                    val same = target.exists() && exists() && readText() == it
+                    val same = exists() && readText() == it && isBuilt()
                     if (!same) writeText(it)
                     same
                 }
@@ -132,4 +103,48 @@ enum class PackType {
     }
 
     abstract fun generate(byteMap: Map<String, ByteArray>): File?
+}
+
+/**
+ * Whether every path of a build is a file in this folder, so a build whose hash is unchanged
+ * is only skipped when the folder really holds it.
+ */
+internal fun File.containsAll(paths: Collection<String>) = paths.all {
+    File(this, it).isFile
+}
+
+/**
+ * Writes a build into this folder. With [clear], whatever the folder holds that the build did not
+ * write is deleted, along with folders left empty by that.
+ */
+internal fun File.writeBuildFolder(byteMap: Map<String, ByteArray>, clear: Boolean) {
+    val root = apply {
+        mkdirs()
+    }.toPath()
+    // Reverse order puts every file before the folders that hold it.
+    val pathMap = Files.walk(root).use { stream ->
+        stream.collect(Collectors.toMap(
+            Function { root.relativize(it).pathString },
+            Function { it.toFile() },
+            { _, b -> b },
+            { TreeMap(Comparator.reverseOrder()) }
+        ))
+    }
+    fun String.toFile(): File {
+        val replace = replace('/', File.separatorChar)
+        return synchronized(pathMap) {
+            pathMap.remove(replace)
+        } ?: File(this@writeBuildFolder, replace).apply {
+            parentFile.mkdirs()
+        }
+    }
+    byteMap.entries.forEachAsync { (path, bytes) ->
+        path.toFile().outputStream().buffered().use {
+            it.write(bytes)
+        }
+    }
+    if (clear) pathMap.entries
+        .asSequence()
+        .filter { (key, _) -> key.isNotEmpty() }
+        .forEach { (_, value) -> value.delete() }
 }
