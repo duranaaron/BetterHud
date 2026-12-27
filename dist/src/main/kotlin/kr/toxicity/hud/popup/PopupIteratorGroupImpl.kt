@@ -9,6 +9,9 @@ import java.util.*
 class PopupIteratorGroupImpl : PopupIteratorGroup {
     private val sourceSet = TreeSet<PopupIterator>()
 
+    var slides = emptyList<PopupSlide.Running?>()
+        private set
+
     override fun addIterator(iterator: PopupIterator) {
         synchronized(sourceSet) {
             if (iterator.isUnique && contains(iterator.name())) return
@@ -79,13 +82,17 @@ class PopupIteratorGroupImpl : PopupIteratorGroup {
         synchronized(sourceSet) {
             val copy = sourceSet.toList()
             val result = ArrayList<WidthComponent>()
+            val running = ArrayList<PopupSlide.Running?>()
             var i = 0
             sourceSet.removeIf { next ->
                 i++
                 (if (next.index > next.maxIndex) {
                     !next.canSave() || (next.alwaysCheckCondition() && !next.available())
                 } else if (checkCondition(next)) {
-                    result += next.next()
+                    val shown = next.next()
+                    result += shown
+                    val slide = (next as? PopupIteratorImpl)?.sliding
+                    repeat(shown.size) { running += slide }
                     false
                 } else true).apply {
                     if (this) {
@@ -96,6 +103,7 @@ class PopupIteratorGroupImpl : PopupIteratorGroup {
                     }
                 }
             }
+            slides = running
             return result
         }
     }

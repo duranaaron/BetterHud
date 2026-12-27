@@ -12,13 +12,25 @@ import kr.toxicity.hud.api.popup.PopupIteratorGroup
 import kr.toxicity.hud.api.popup.PopupUpdater
 import kr.toxicity.hud.hud.HudImpl
 import kr.toxicity.hud.manager.*
+import kr.toxicity.hud.popup.PopupIteratorGroupImpl
+import kr.toxicity.hud.popup.PopupSlide
 import kr.toxicity.hud.util.*
 import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import kotlin.collections.forEach
 
 abstract class HudPlayerImpl : HudPlayer {
+    companion object {
+        private const val SLIDE_MILLIS = 16L
+        private val SLIDER = Executors.newSingleThreadScheduledExecutor {
+            Thread(it, "BetterHud-Slide").apply { isDaemon = true }
+        }
+    }
+
     private val locationSet = HashSet<PointedLocation>()
     private val componentMap = ConcurrentHashMap<HudObject.Identifier, HudComponentSupplier<*>>()
 
@@ -31,6 +43,9 @@ abstract class HudPlayerImpl : HudPlayer {
     private var lastBuilt: Component? = null
     private var lastCompacted: Component? = null
     private var lastComps = emptyList<WidthComponent>()
+    private var lastOffsets = emptyList<Int>()
+    private var slides = emptyList<PopupSlide.Running?>()
+    private var slideTask: ScheduledFuture<*>? = null
     private val compactor = HudCompactor()
     private val variable = ConcurrentHashMap<String, String>()
     private val placeholderCache = HashMap<String, String>()
@@ -133,6 +148,7 @@ abstract class HudPlayerImpl : HudPlayer {
         updatePlaceholder()
         tick++
         val compList = ArrayList<WidthComponent>()
+        val slideList = ArrayList<PopupSlide.Running?>()
         var fast = false
 
         if (enabled && !PLUGIN.isOnReload) {
@@ -158,38 +174,66 @@ abstract class HudPlayerImpl : HudPlayer {
                 val comp = next.next()
                 if (comp.isEmpty()) {
                     popupGroupIterator.remove()
-                } else compList += comp
+                } else {
+                    while (slideList.size < compList.size) slideList += null
+                    compList += comp
+                    (next as? PopupIteratorGroupImpl)?.let { slideList += it.slides }
+                }
             }
         }
         fastShowing = fast
-        if (compList.isNotEmpty() || additionalComp != null) {
-            // the huds hand back the same components while nothing in them changed, so the last bossbar still holds
-            val compacted = if (additionalComp == null && compList.sameElementsAs(lastComps)) lastCompacted!! else {
-                additionalComp?.let {
-                    compList += (-it.width / 2).toSpaceComponent() + it
-                }
-                var comp = NEGATIVE_ONE_SPACE_COMPONENT
-                // which hud each child of the bossbar component comes from, so its compaction can be kept
-                val sources = ArrayList<WidthComponent?>(compList.size * 2)
-                compList.forEach {
-                    if (it.component.content().isNotEmpty() || it.component.children().isNotEmpty()) sources += it
-                    comp += it
-                    comp += (-it.width).toSpaceComponent()
-                    sources += null
-                }
-                last = comp.finalizeFont()
+        slides = if (slideList.any { it != null }) slideList else emptyList()
+        show(compList)
+        if (slides.isNotEmpty() && slideTask == null) {
+            slideTask = SLIDER.scheduleAtFixedRate(::slide, SLIDE_MILLIS, SLIDE_MILLIS, TimeUnit.MILLISECONDS)
+        }
+    }
 
-                // compact() is costly and the hud is usually the same as last tick, so reuse that result
-                val built = comp.component.build()
-                if (built != lastBuilt) {
-                    lastCompacted = compactor.compact(built, sources)
-                    lastBuilt = built
-                }
-                lastComps = compList
-                lastCompacted!!
+    @Synchronized
+    private fun slide() {
+        runCatching {
+            if (!enabled || PLUGIN.isOnReload || slides.isEmpty()) return@runCatching false
+            show(lastComps)
+            slides.any { it?.done == false }
+        }.handleFailure {
+            "Unable to slide a popup in."
+        }.getOrDefault(false).let {
+            if (!it) stopSliding()
+        }
+    }
+
+    @Synchronized
+    private fun stopSliding() {
+        slides = emptyList()
+        slideTask?.cancel(false)
+        slideTask = null
+    }
+
+    private fun show(compList: List<WidthComponent>) {
+        if (compList.isEmpty() && additionalComp == null) {
+            VOLATILE_CODE.showBossBar(this, color ?: ShaderManagerImpl.barColor, EMPTY_COMPONENT)
+            return
+        }
+        val offsets = slides.map { it?.offset ?: 0 }
+        // the huds hand back the same components while nothing in them changed, so the last bossbar still holds
+        val compacted = if (additionalComp == null && offsets == lastOffsets && lastCompacted != null && compList.sameElementsAs(lastComps)) lastCompacted!! else {
+            val shown = additionalComp?.let {
+                compList + ((-it.width / 2).toSpaceComponent() + it)
+            } ?: compList
+            val line = HudLine.of(shown, offsets)
+            last = line.component
+
+            // compact() is costly and the hud is usually the same as last tick, so reuse that result
+            val built = last.component.build()
+            if (built != lastBuilt) {
+                lastCompacted = compactor.compact(built, line.sources)
+                lastBuilt = built
             }
-            VOLATILE_CODE.showBossBar(this, color ?: ShaderManagerImpl.barColor, compacted)
-        } else VOLATILE_CODE.showBossBar(this, color ?: ShaderManagerImpl.barColor, EMPTY_COMPONENT)
+            lastComps = compList
+            lastOffsets = offsets
+            lastCompacted!!
+        }
+        VOLATILE_CODE.showBossBar(this, color ?: ShaderManagerImpl.barColor, compacted)
     }
 
     override fun reload() {
@@ -217,6 +261,7 @@ abstract class HudPlayerImpl : HudPlayer {
         }
         VOLATILE_CODE.removeBossBar(this)
         cancelTick()
+        stopSliding()
         autoSave.cancel()
         locationProvide.cancel()
     }

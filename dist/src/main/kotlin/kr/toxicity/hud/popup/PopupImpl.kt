@@ -31,6 +31,9 @@ class PopupImpl(
     } ?: EquationPairLocation.zero
     private val duration = section.getAsInt("duration", -1)
     private val group = section["group"]?.asString() ?: id
+    private val slide = section["slide"]?.asObject()?.let {
+        PopupSlide(it)
+    }
     private val unique = section.getAsBoolean("unique", false)
     private val queue = duration > 0 && section.getAsBoolean("queue", false)
     private val push = !queue && section.getAsBoolean("push", false)
@@ -195,7 +198,8 @@ class PopupImpl(
             alwaysCheckCondition,
             value,
             cond,
-            remove0
+            remove0,
+            slide
         )
         get.addIterator(iterator)
         return object : PopupUpdater {

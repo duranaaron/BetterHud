@@ -1,4 +1,5 @@
 import kr.toxicity.hud.api.component.WidthComponent
+import kr.toxicity.hud.player.HudLine
 import kr.toxicity.hud.util.HudCompactor
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
@@ -108,6 +109,39 @@ class HudCompactorTest {
             val restyled = built.style(built.style().color(NamedTextColor.RED))
             assertEquals(built.compact(), compactor.fast(built, sources))
             assertEquals(restyled.compact(), compactor.fast(restyled, sources))
+        }
+    }
+
+    private fun advance(component: Component): Int {
+        val text = (component as TextComponent).content()
+        var sum = 0
+        text.codePoints().forEach { if (it in 0xD0000 - 2048..0xD0000 + 2047) sum += it - 0xD0000 }
+        return sum + component.children().sumOf { advance(it) }
+    }
+
+    private fun block(width: Int) = WidthComponent(Component.text().content("a"), width)
+
+    @Test
+    fun aSlidingPopupMovesOnlyItself() {
+        val huds = listOf(block(40), block(224), block(12))
+        val still = HudLine.of(huds, emptyList()).component.component.build()
+        val sliding = HudLine.of(huds, listOf(0, -100, 0)).component.component.build()
+        assertEquals(advance(still), advance(sliding))
+        assertEquals(still.children().size + 1, sliding.children().size)
+        assertEquals(-100, advance(sliding.children()[2]))
+    }
+
+    @Test
+    fun aSlidingPopupCompactsLikeAdventure() {
+        repeat(300) { seed ->
+            val random = Random(seed)
+            val huds = List(1 + random.nextInt(6)) { random.hud() }
+            val compactor = HudCompactor()
+            for (offset in listOf(-232, -90, -3, 0)) {
+                val line = HudLine.of(huds, huds.indices.map { if (it == huds.lastIndex) offset else 0 })
+                val built = line.component.component.build()
+                assertEquals(built.compact(), compactor.compact(built, line.sources))
+            }
         }
     }
 }

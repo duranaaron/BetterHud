@@ -28,10 +28,13 @@ class PopupIteratorImpl(
     private var value: Int,
     private val condition: () -> Boolean,
     private val removeTask: () -> Unit,
+    private val slide: PopupSlide? = null,
 ) : PopupIterator {
     private var tick = 0L
     private var i = -1
     private var removal = false
+    var sliding: PopupSlide.Running? = null
+        private set
     private val id = UUID.randomUUID()
 
     private val valueMap = run {
@@ -68,6 +71,8 @@ class PopupIteratorImpl(
     private var _i = -1
     private var _mapper = emptyList<Runner<WidthComponent>>()
     override fun next(): List<WidthComponent> {
+        if (tick == 0L) sliding = slide?.start()
+        else if (sliding?.done == true) sliding = null
         if (_i != i) {
             _i = i
             refreshMapper()
